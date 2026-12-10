@@ -25,10 +25,27 @@ class DownloadOrderExtension extends Extension
     ];
 
     /**
+     * The order becomes paid. Core sends the receipt right after this, so the token has to be there already: without it
+     * the email has no links.
+     */
+    public function onPaid(): void
+    {
+        $this->mintToken();
+    }
+
+    /**
+     * For an order that was already paid, such as one from before this module was installed.
+     */
+    public function onBeforeWrite(): void
+    {
+        $this->mintToken();
+    }
+
+    /**
      * Mint the download token once the order is paid and actually has downloadable items — this token authorises
      * guest downloads without a login.
      */
-    public function onBeforeWrite(): void
+    private function mintToken(): void
     {
         $owner = $this->getOwner();
         if ($owner->Paid && !$owner->DownloadToken && $this->hasDownloadableItems()) {

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace SilverShop\Downloads\Tests;
 
+use SilverShop\Checkout\OrderEmailNotifier;
 use SilverShop\Downloads\Download;
 use SilverShop\Downloads\DownloadLog;
 use SilverShop\Model\Order;
@@ -13,6 +14,7 @@ use SilverShop\Model\Variation\Variation;
 use SilverShop\Page\Product;
 use SilverStripe\Assets\Dev\TestAssetStore;
 use SilverStripe\Assets\File;
+use SilverStripe\Core\Injector\Injector;
 use SilverStripe\Dev\SapphireTest;
 use SilverStripe\Security\Member;
 use SilverStripe\Security\Security;
@@ -237,6 +239,32 @@ class DownloadTest extends SapphireTest
 
         $this->assertCount(1, $links);
         $this->assertStringContainsString('token=' . $order->DownloadToken, (string) $links->first()->Link);
+    }
+
+    /**
+     * The receipt is sent while the order is being saved as paid. The links must be there at that moment, and work with
+     * the token that ends up in the database.
+     */
+    public function testReceiptHasTheDownloadLinks(): void
+    {
+        ReceiptSpy::$links = [];
+        Order::config()->set('send_receipt', true);
+        Injector::inst()->load([OrderEmailNotifier::class => ['class' => ReceiptSpy::class]]);
+        $order = Order::create(['Status' => 'Unpaid', 'Email' => 'guest@example.com']);
+        $order->write();
+        $item = ProductOrderItem::create();
+        $item->update(['ProductID' => $this->product->ID, 'OrderID' => $order->ID, 'Quantity' => 1]);
+        $item->write();
+
+        $order = Order::get()->byID($order->ID);
+        $order->Status = 'Paid';
+        $order->write();
+
+        $token = (string) Order::get()->byID($order->ID)->DownloadToken;
+        $this->assertNotSame('', $token);
+        $this->assertCount(1, ReceiptSpy::$links);
+        $this->assertStringContainsString('token=' . $token, ReceiptSpy::$links[0]);
+        $this->assertTrue($this->download->canDownloadViaToken((int) $order->ID, $token));
     }
 
     public function testDigitalProductZerosWeight(): void
